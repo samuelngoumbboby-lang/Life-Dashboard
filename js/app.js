@@ -107,9 +107,18 @@ const SCHEMAS = {
     fields: [
       { k: 'name', label: 'Matière', type: 'text', req: true, ph: 'ex. Stratégie d’entreprise', max: 50 },
       { k: 'mode', label: 'Évaluation', type: 'select', req: true, options: [['mixed', 'CC 40 % + partiel 60 %'], ['cc', '100 % contrôle continu']] },
-      { k: 'coef', label: 'Coefficient ou ECTS', type: 'num', req: true, min: 0.5, max: 60, def: () => 1, half: true },
-      { k: 'cc', label: 'Note de CC', type: 'num', min: 0, max: 20, ph: '/20', half: true },
-      { k: 'exam', label: 'Partiel', type: 'num', min: 0, max: 20, ph: '/20', half: true, hideWhen: ['mode', 'cc'] },
+      { k: 'coef', label: 'Coefficient ou ECTS', type: 'num', req: true, min: 0.5, max: 60, def: () => 1, hint: 'Poids de la matière dans la moyenne générale.' },
+    ],
+  },
+  grade: {
+    title: 'Note', tab: 'Note', path: ['studies', 'grades'],
+    fields: [
+      { k: 'subjectId', label: 'Matière', type: 'subject', req: true },
+      { k: 'kind', label: 'Type de note', type: 'select', req: true, options: [['cc', 'Contrôle continu'], ['exam', 'Partiel']], hideIf: (v) => subjectMode(v.subjectId) === 'cc' },
+      { k: 'value', label: 'Note /20', type: 'num', req: true, min: 0, max: 20, ph: '/20', half: true },
+      { k: 'weight', label: 'Coef. de la note', type: 'num', req: true, min: 0.1, max: 20, def: () => 1, half: true },
+      { k: 'label', label: 'Intitulé', type: 'text', ph: 'ex. Quiz 1, oral, dossier', max: 40, half: true },
+      { k: 'date', label: 'Date', type: 'date', def: today, half: true },
     ],
   },
   deadline: {
@@ -142,7 +151,8 @@ const SCHEMAS = {
     ],
   },
 };
-const ADD_TYPES = { carriere: ['deal', 'rdv', 'followup'], etudes: ['subject', 'deadline'], sport: ['session', 'lift'] };
+const ADD_TYPES = { carriere: ['deal', 'rdv', 'followup'], etudes: ['subject', 'grade', 'deadline'], sport: ['session', 'lift'] };
+const subjectMode = (id) => state.studies.subjects.find((x) => x.id === id)?.mode;
 const TAB_TO_TYPE = { deals: 'deal', rdv: 'rdv', followups: 'followup', checklist: 'deal', subjects: 'subject', deadlines: 'deadline', sessions: 'session', lifts: 'lift' };
 const getColl = (type) => SCHEMAS[type].path.reduce((o, k) => o[k], state);
 
@@ -348,28 +358,43 @@ function viewStudies() {
 function panelStudies() {
   const target = state.settings.gradeTarget;
   if (ui.studies === 'subjects') {
-    if (!state.studies.subjects.length) return empty('Aucune matière', 'Ajoutez chaque matière avec son coefficient ou ses ECTS. La note à viser au partiel se calcule dès le contrôle continu saisi.', 'subject', 'Ajouter une matière');
+    if (!state.studies.subjects.length) return empty('Aucune matière', 'Créez d’abord la matière (coefficient ou ECTS, avec ou sans partiel), puis ajoutez-y vos notes une à une.', 'subject', 'Créer une matière');
     return `<div class="stack">${state.studies.subjects.map((s) => {
-      const avg = C.subjectAverage(s);
-      const t = C.examTarget(s, target);
+      const st = C.subjectStats(state, s);
+      const t = C.examTarget(state, s, target);
+      const exam = C.hasExam(s);
       let aim = '—';
       let cls = '';
       if (t) {
         if (t.status === 'impossible') { aim = 'Inatteignable'; cls = 'late'; }
         else if (t.status === 'acquired') { aim = 'Acquis'; cls = 'ok'; }
         else aim = grade(t.value);
-      } else if (avg != null) { aim = avg >= target ? 'Validé' : 'Sous l’obj.'; cls = avg >= target ? 'ok' : 'late'; }
-      return `<button class="subj glass" data-action="edit" data-type="subject" data-id="${s.id}" style="--mod:var(--c-studies)">
-        <span class="subj-head"><span class="subj-t">${esc(s.name)}</span><span class="subj-c num">coef ${nfKg.format(s.coef)}</span></span>
-        <span class="subj-grid">
-          <span><span class="v num" style="display:block">${grade(s.cc)}</span><span class="l" style="display:block">CC · ${C.hasExam(s) ? '40' : '100'} %</span></span>
-          <span><span class="v num ${C.hasExam(s) ? '' : 'faint'}" style="display:block;${C.hasExam(s) ? '' : 'font-size:12.5px;font-family:var(--sans);font-weight:700;padding-top:3px'}">${C.hasExam(s) ? grade(s.exam) : 'Aucun'}</span><span class="l" style="display:block">${C.hasExam(s) ? 'Partiel · 60 %' : 'Partiel'}</span></span>
-          <span><span class="v num ${avg != null && avg < target ? 'late' : ''}" style="display:block">${grade(avg)}</span><span class="l" style="display:block">Moyenne</span></span>
-          <span><span class="v num ${cls}" style="display:block;${aim.length > 6 ? 'font-size:12.5px;font-family:var(--sans);font-weight:700;padding-top:3px' : ''}">${aim}</span><span class="l" style="display:block">À viser</span></span>
-        </span>
-      </button>`;
+      } else if (st.avg != null) { aim = st.avg >= target ? 'Validé' : 'Sous l’obj.'; cls = st.avg >= target ? 'ok' : 'late'; }
+      const word = 'font-size:12.5px;font-family:var(--sans);font-weight:700;padding-top:3px';
+      const cell = (v, l, c = '', style = '') => `<span><span class="v num ${c}" style="display:block;${style}">${v}</span><span class="l" style="display:block">${l}</span></span>`;
+      return `<article class="subj glass" style="--mod:var(--c-studies)">
+        <button class="subj-head hov" data-action="edit" data-type="subject" data-id="${s.id}" aria-label="Modifier la matière ${esc(s.name)}">
+          <span><span class="subj-t" style="display:block">${esc(s.name)}</span><span class="subj-c">${exam ? 'CC 40 % + partiel 60 %' : '100 % contrôle continu'} · coef ${nfKg.format(s.coef)}</span></span>
+          ${icon('sliders')}
+        </button>
+        <div class="subj-grid">
+          ${cell(grade(st.ccAvg), `CC · ${plural(st.cc.length, 'note', 'notes')}`)}
+          ${exam ? cell(grade(st.examAvg), 'Partiel · 60 %') : cell('Aucun', 'Partiel', 'faint', word)}
+          ${cell(grade(st.avg), 'Moyenne', st.avg != null && st.avg < target ? 'late' : '')}
+          ${cell(aim, 'À viser', cls, aim.length > 6 ? word : '')}
+        </div>
+        ${st.grades.length ? `<ul class="grades">${st.grades.map((g) => {
+          const ignored = !exam && g.kind === 'exam';
+          return `<li><button class="grade-row" data-action="edit" data-type="grade" data-id="${g.id}">
+            <span class="badge ${g.kind === 'exam' ? 'gold' : ''}">${g.kind === 'exam' ? 'Partiel' : 'CC'}</span>
+            <span class="row-main"><span class="row-t">${esc(g.label || (g.kind === 'exam' ? 'Partiel' : 'Note de CC'))}</span><span class="row-m">${g.date ? dShort(g.date) : 'sans date'}${g.weight && g.weight !== 1 ? ` · coef ${nfKg.format(g.weight)}` : ''}${ignored ? ' · non comptée (100 % CC)' : ''}</span></span>
+            <span class="row-v ${ignored ? 'faint' : ''}">${grade(g.value)}</span>
+          </button></li>`;
+        }).join('')}</ul>` : '<p class="note">Aucune note pour l’instant.</p>'}
+        <button class="btn btn-ghost hov grade-add" data-action="add" data-type="grade" data-subject="${s.id}" data-magnetic>${icon('plus')}<span>Ajouter une note</span></button>
+      </article>`;
     }).join('')}</div>
-    <p class="note" style="margin-top:12px">Note à viser au partiel = (objectif − 0,4 × CC) / 0,6. Au-delà de 20 : inatteignable ; 0 ou moins : acquis. Matière 100 % CC : moyenne = note de CC.</p>`;
+    <p class="note" style="margin-top:12px">CC = moyenne des notes de CC, pondérée par leur coefficient. Moyenne = 0,4 × CC + 0,6 × partiel (ou CC seul en 100 % CC). Note à viser au partiel = (objectif − 0,4 × CC) / 0,6 : au-delà de 20, inatteignable ; 0 ou moins, acquis.</p>`;
   }
   const list = [...state.studies.deadlines].sort((a, b) => (a.done - b.done) || a.date.localeCompare(b.date));
   if (!list.length) return empty('Aucune échéance', 'Rendus et examens avec leur date : ceux à moins de 7 jours remontent dans les priorités.', 'deadline', 'Ajouter une échéance');
@@ -623,32 +648,32 @@ function closeSheet() {
   view.removeAttribute('aria-hidden');
   nav.removeAttribute('aria-hidden');
   closeTimer = setTimeout(() => (sheetRoot.innerHTML = ''), reduceMotion.matches ? 0 : 420);
-  lastFocus?.focus?.({ preventScroll: true });
+  if (lastFocus && document.contains(lastFocus)) lastFocus.focus({ preventScroll: true });
+  else view.focus({ preventScroll: true });
 }
 
 /* ---------- Formulaires génériques ---------- */
-function fieldHTML(f, item) {
-  const v = item?.[f.k] ?? (item ? '' : f.def ? f.def() : '');
+function fieldHTML(f, item, preset) {
+  const v = item?.[f.k] ?? preset?.[f.k] ?? (item ? '' : f.def ? f.def() : '');
   const id = `f-${f.k}`;
   const cls = `field ${f.half ? 'half' : ''}`;
   const req = f.req ? ' required' : '';
   if (f.type === 'switch') return `<label class="switch">${f.label}<input type="checkbox" name="${f.k}" ${v ? 'checked' : ''}></label>`;
   let input;
   if (f.type === 'select') input = `<select id="${id}" name="${f.k}"${req}>${f.req ? '' : '<option value="">—</option>'}${f.options.map((o) => { const [val, lab] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(val)}" ${val === v ? 'selected' : ''}>${esc(lab)}</option>`; }).join('')}</select>`;
-  else if (f.type === 'subject') input = `<select id="${id}" name="${f.k}"><option value="">Aucune</option>${state.studies.subjects.map((s) => `<option value="${s.id}" ${s.id === v ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>`;
+  else if (f.type === 'subject') input = `<select id="${id}" name="${f.k}"${req}>${f.req ? '' : '<option value="">Aucune</option>'}${state.studies.subjects.map((s) => `<option value="${s.id}" ${s.id === v ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>`;
   else if (f.type === 'num') input = `<input id="${id}" name="${f.k}" type="text" inputmode="decimal" autocomplete="off" value="${v === '' || v == null ? '' : String(v).replace('.', ',')}" placeholder="${esc(f.ph || '')}"${req}>`;
   else if (f.type === 'exercise') {
     const names = [...new Set([...state.sport.exercises, ...state.sport.lifts.map((l) => l.exercise)])];
     input = `<input id="${id}" name="${f.k}" type="text" list="ex-list" autocomplete="off" maxlength="${f.max}" value="${esc(v)}" placeholder="${esc(f.ph || '')}"${req}><datalist id="ex-list">${names.map((n) => `<option value="${esc(n)}">`).join('')}</datalist>`;
   } else input = `<input id="${id}" name="${f.k}" type="${f.type}" ${f.max ? `maxlength="${f.max}"` : ''} autocomplete="off" value="${esc(v)}" placeholder="${esc(f.ph || '')}"${req}>`;
-  const hidden = f.hideWhen && (item?.[f.hideWhen[0]] ?? '') === f.hideWhen[1];
-  return `<div class="${cls}" data-field="${f.k}"${f.hideWhen ? ` data-hide-when="${f.hideWhen.join(':')}"` : ''}${hidden ? ' hidden' : ''}><label for="${id}">${f.label}${f.req ? '' : ' <span class="faint">· facultatif</span>'}</label>${input}${f.hint ? `<span class="hint">${f.hint}</span>` : ''}<span class="msg" hidden></span></div>`;
+  return `<div class="${cls}" data-field="${f.k}"${f.hideIf ? ' data-cond' : ''}><label for="${id}">${f.label}${f.req ? '' : ' <span class="faint">· facultatif</span>'}</label>${input}${f.hint ? `<span class="hint">${f.hint}</span>` : ''}<span class="msg" hidden></span></div>`;
 }
 
-function formHTML(type, item) {
+function formHTML(type, item, preset) {
   const s = SCHEMAS[type];
   return `<form class="form" data-form="${type}" data-id="${item?.id || ''}" novalidate>
-    ${s.fields.map((f) => fieldHTML(f, item)).join('')}
+    ${s.fields.map((f) => fieldHTML(f, item, preset)).join('')}
     <div class="form-actions">
       ${item ? `<button type="button" class="btn btn-danger" data-action="delete" data-type="${type}" data-id="${item.id}">Supprimer</button>` : ''}
       <button type="submit" class="btn btn-primary hov">${icon('check')}<span>${item ? 'Mettre à jour' : 'Enregistrer'}</span></button>
@@ -694,21 +719,35 @@ function readForm(form) {
   return ok ? data : null;
 }
 
+/** Masque les champs conditionnels (ex. « Type de note » pour une matière 100 % CC). */
 function syncHidden(form) {
-  $$('[data-hide-when]', form).forEach((w) => {
-    const [k, v] = w.dataset.hideWhen.split(':');
-    w.hidden = form.elements[k]?.value === v;
-  });
+  if (!form?.dataset.form) return;
+  const vals = {};
+  for (const el of form.elements) if (el.name) vals[el.name] = el.type === 'checkbox' ? el.checked : el.value;
+  for (const f of SCHEMAS[form.dataset.form].fields) {
+    if (!f.hideIf) continue;
+    const w = $(`[data-field="${f.k}"]`, form);
+    if (w) w.hidden = !!f.hideIf(vals);
+  }
 }
 
-function openForm(type, id) {
+function openForm(type, id, preset) {
   const item = id ? getColl(type).find((x) => x.id === id) : null;
-  if (item) return openSheet(`Modifier · ${SCHEMAS[type].title}`, formHTML(type, item));
+  const mount = (sheet) => syncHidden($('form', sheet));
+  if (item) return openSheet(`Modifier · ${SCHEMAS[type].title}`, formHTML(type, item), mount);
+  if (type === 'grade' && !state.studies.subjects.length) {
+    toast('Créez d’abord une matière');
+    type = 'subject';
+  }
+  if (preset?.subjectId) {
+    const subj = state.studies.subjects.find((x) => x.id === preset.subjectId);
+    return openSheet(`Note · ${subj?.name || 'Matière'}`, formHTML(type, null, preset), mount);
+  }
   const route = routeFromHash();
   const types = ADD_TYPES[route] || [type];
   if (types.length > 1) {
-    openSheet(`Ajouter · ${MODULES[route].label}`, `${seg('sheet', types.map((t) => [t, SCHEMAS[t].tab]), type)}<div class="panel" data-panel="sheet">${formHTML(type)}</div>`);
-  } else openSheet(`Ajouter · ${SCHEMAS[type].title}`, formHTML(type));
+    openSheet(`Ajouter · ${MODULES[route].label}`, `${seg('sheet', types.map((t) => [t, SCHEMAS[t].tab]), type)}<div class="panel" data-panel="sheet">${formHTML(type)}</div>`, mount);
+  } else openSheet(`Ajouter · ${SCHEMAS[type].title}`, formHTML(type), mount);
 }
 
 function submitForm(form) {
@@ -721,6 +760,7 @@ function submitForm(form) {
   const id = form.dataset.id;
   commit((s) => {
     const coll = SCHEMAS[type].path.reduce((o, k) => o[k], s);
+    if (type === 'grade') data.kind = subjectMode(data.subjectId) === 'cc' ? 'cc' : data.kind || 'cc';
     if (type === 'lift' && data.exercise && !s.sport.exercises.includes(data.exercise)) s.sport.exercises.push(data.exercise);
     if (id) {
       const i = coll.findIndex((x) => x.id === id);
@@ -895,8 +935,9 @@ const ACTIONS = {
   add(el) {
     const route = routeFromHash();
     if (route === 'argent') return openSaving();
-    const type = el.dataset.type || TAB_TO_TYPE[{ carriere: ui.career, etudes: ui.studies, sport: ui.sport }[route]] || ADD_TYPES[route]?.[0];
-    if (type) openForm(type);
+    let type = el.dataset.type || TAB_TO_TYPE[{ carriere: ui.career, etudes: ui.studies, sport: ui.sport }[route]] || ADD_TYPES[route]?.[0];
+    if (!el.dataset.type && type === 'subject' && state.studies.subjects.length) type = 'grade';
+    if (type) openForm(type, null, el.dataset.subject ? { subjectId: el.dataset.subject } : null);
   },
   edit: (el) => openForm(el.dataset.type, el.dataset.id),
   'edit-saving': (el) => openSaving(el.dataset.id),
@@ -910,7 +951,10 @@ const ACTIONS = {
     box.style.setProperty('--i', btns.indexOf(el));
     btns.forEach((b) => b.setAttribute('aria-selected', b === el));
     const panel = $(`[data-panel="${name}"]`);
-    if (name === 'sheet') panel.innerHTML = formHTML(val);
+    if (name === 'sheet') {
+      panel.innerHTML = formHTML(val);
+      syncHidden($('form', panel));
+    }
     else {
       ui[name] = val;
       panel.innerHTML = { career: panelCareer, studies: panelStudies, sport: panelSport }[name]();
@@ -936,11 +980,15 @@ const ACTIONS = {
   },
   delete(el) {
     const { type, id } = el.dataset;
-    if (!confirm('Supprimer cette entrée ?')) return;
+    const n = type === 'subject' ? state.studies.grades.filter((g) => g.subjectId === id).length : 0;
+    if (!confirm(n ? `Supprimer cette matière et ses ${n} note(s) ?` : 'Supprimer cette entrée ?')) return;
     commit((s) => {
       const coll = SCHEMAS[type].path.reduce((o, k) => o[k], s);
       coll.splice(coll.findIndex((x) => x.id === id), 1);
-      if (type === 'subject') s.studies.deadlines.forEach((d) => d.subjectId === id && (d.subjectId = ''));
+      if (type === 'subject') {
+        s.studies.deadlines.forEach((d) => d.subjectId === id && (d.subjectId = ''));
+        s.studies.grades = s.studies.grades.filter((g) => g.subjectId !== id);
+      }
     }, 'Supprimé');
     closeSheet();
   },

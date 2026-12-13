@@ -316,9 +316,13 @@ section { margin-top: 26px; }
 .sig-d { font-size: 12px; color: var(--muted); }
 
 /* Études */
-.subj { padding: 16px; border-radius: var(--r); display: grid; gap: 12px; width: 100%; text-align: left; transition: transform var(--t) var(--ease-out); }
-.subj:hover, .subj:focus-visible { transform: translateY(-2px); }
-.subj-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.subj { padding: 16px; border-radius: var(--r); display: grid; gap: 12px; width: 100%; }
+.subj-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; text-align: left; border-radius: 10px; }
+.subj-head .ico { color: var(--faint); }
+.grades { border-top: 1px solid var(--line); }
+.grade-row { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; width: 100%; padding: 10px 0; text-align: left; border-bottom: 1px solid var(--line); border-radius: 0; }
+.grades li:last-child .grade-row { border-bottom: 0; }
+.grade-add { height: 38px; font-size: 13px; justify-self: start; }
 .subj-t { font-weight: 600; font-size: 15px; }
 .subj-c { font-size: 12px; color: var(--muted); }
 .subj-grid { display: grid; grid-template-columns: repeat(4, 1fr); border-top: 1px solid var(--line); padding-top: 12px; }

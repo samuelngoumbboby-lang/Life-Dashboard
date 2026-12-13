@@ -2,7 +2,7 @@
 // ce module est testable tel quel sous Node.
 
 export const STORAGE_KEY = 'lifedash.v1';
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 export const CDI_DEADLINE = '2028-06-30';
 export const CHECKLIST_START = '2027-01'; // mois 1 de la checklist CDI (18 mois → juin 2028)
 
@@ -56,7 +56,7 @@ export function defaultState() {
       weekly: { rdv: 2, relances: 5, seances: 3, epargne: true, etudes: true },
     },
     career: { deals: [], rdv: [], followups: [], checklist: {} },
-    studies: { subjects: [], deadlines: [] },
+    studies: { subjects: [], grades: [], deadlines: [] },
     money: {
       baseline: { date: '2026-12-11', amount: 1000 },
       goal: 15000,
@@ -94,7 +94,7 @@ export function load(storage = globalThis.localStorage) {
   try {
     const raw = storage?.getItem(STORAGE_KEY);
     if (!raw) return defaultState();
-    return merge(defaultState(), JSON.parse(raw));
+    return migrate(merge(defaultState(), JSON.parse(raw)));
   } catch {
     return defaultState();
   }
@@ -121,46 +121,101 @@ export function parseImport(text) {
   for (const k of ['career', 'studies', 'money', 'sport']) {
     if (!isPlain(obj[k])) throw new Error(`Section « ${k} » absente : ce n'est pas un export Life Dashboard.`);
   }
-  return merge(defaultState(), obj);
+  return migrate(merge(defaultState(), obj));
 }
 
-/* ---------- Études ---------- */
-// mode 'mixed' : 40 % CC + 60 % partiel (par défaut) ; mode 'cc' : 100 % contrôle continu.
+/* ---------- Études ----------
+ * Une matière = un bloc { id, name, mode, coef }.
+ * Ses notes vivent dans studies.grades : { id, subjectId, kind: 'cc' | 'exam', label, value, weight, date }.
+ * mode 'mixed' : 40 % CC + 60 % partiel (par défaut) ; mode 'cc' : 100 % contrôle continu.
+ */
 export const hasExam = (s) => s.mode !== 'cc';
+const normName = (n) => String(n || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
 
-export function subjectAverage(s) {
-  if (!hasExam(s)) return isNum(s.cc) ? s.cc : null;
-  return isNum(s.cc) && isNum(s.exam) ? 0.4 * s.cc + 0.6 * s.exam : null;
+/** Version 1 → 2 : notes cc/exam rangées dans la matière deviennent des notes ; matières de même nom fusionnées. */
+export function migrate(state) {
+  const st = state.studies;
+  st.grades ||= [];
+  const byName = new Map();
+  const keep = [];
+  for (const s of st.subjects) {
+    const legacy = [];
+    if (isNum(s.cc)) legacy.push({ kind: 'cc', label: 'Contrôle continu', value: s.cc });
+    if (isNum(s.exam)) legacy.push({ kind: 'exam', label: 'Partiel', value: s.exam });
+    delete s.cc;
+    delete s.exam;
+    const key = normName(s.name);
+    const target = byName.get(key);
+    const owner = target || s;
+    for (const g of legacy) st.grades.push({ id: uid(), subjectId: owner.id, weight: 1, date: (s.createdAt || '').slice(0, 10) || null, source: 'manual', ...g });
+    if (target) {
+      for (const g of st.grades) if (g.subjectId === s.id) g.subjectId = target.id;
+      for (const d of st.deadlines) if (d.subjectId === s.id) d.subjectId = target.id;
+      if (s.mode !== 'cc') target.mode = 'mixed'; // une des deux a un partiel : on le garde
+    } else {
+      byName.set(key, s);
+      keep.push(s);
+    }
+  }
+  st.subjects = keep;
+  state.version = SCHEMA_VERSION;
+  return state;
+}
+
+const wavg = (list) => {
+  let a = 0;
+  let w = 0;
+  for (const g of list) {
+    if (!isNum(g.value)) continue;
+    const k = isNum(g.weight) && g.weight > 0 ? g.weight : 1;
+    a += g.value * k;
+    w += k;
+  }
+  return w ? a / w : null;
+};
+
+export const gradesOf = (state, s) => state.studies.grades.filter((g) => g.subjectId === s.id).sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+
+/** Moyenne de CC (pondérée par le coefficient de chaque note), partiel, moyenne de la matière. */
+export function subjectStats(state, s) {
+  const grades = gradesOf(state, s);
+  const cc = grades.filter((g) => g.kind !== 'exam');
+  const exam = hasExam(s) ? grades.filter((g) => g.kind === 'exam') : [];
+  const ccAvg = wavg(cc);
+  const examAvg = wavg(exam);
+  const avg = !hasExam(s) ? ccAvg : ccAvg != null && examAvg != null ? 0.4 * ccAvg + 0.6 * examAvg : null;
+  return { grades, cc, exam, ccAvg, examAvg, avg, ignored: hasExam(s) ? [] : grades.filter((g) => g.kind === 'exam') };
 }
 
 /** Note à viser au partiel = (objectif − 0,4 × CC) / 0,6 */
-export function examTarget(s, target) {
-  if (!hasExam(s) || !isNum(s.cc) || isNum(s.exam)) return null;
-  const value = (target - 0.4 * s.cc) / 0.6;
+export function examTarget(state, s, target) {
+  const st = subjectStats(state, s);
+  if (!hasExam(s) || st.ccAvg == null || st.examAvg != null) return null;
+  const value = (target - 0.4 * st.ccAvg) / 0.6;
   return { value, status: value > 20 ? 'impossible' : value <= 0 ? 'acquired' : 'needed' };
 }
 
 /**
  * general : matières dont la moyenne est définitive.
- * provisional : idem + matières en attente de partiel, comptées à leur note de CC.
+ * provisional : idem + matières en attente de partiel, comptées à leur moyenne de CC.
  */
 export function studiesStats(state) {
   const subjects = state.studies.subjects;
-  let sum = 0, w = 0, psum = 0, pw = 0, pending = 0;
+  let sum = 0, w = 0, psum = 0, pw = 0, pending = 0, complete = 0;
   for (const s of subjects) {
     const c = isNum(s.coef) && s.coef > 0 ? s.coef : 1;
-    const a = subjectAverage(s);
-    if (a != null) {
-      sum += a * c; w += c; psum += a * c; pw += c;
-    } else if (hasExam(s) && isNum(s.cc)) {
-      psum += s.cc * c; pw += c; pending++;
+    const st = subjectStats(state, s);
+    if (st.avg != null) {
+      sum += st.avg * c; w += c; psum += st.avg * c; pw += c; complete++;
+    } else if (hasExam(s) && st.ccAvg != null) {
+      psum += st.ccAvg * c; pw += c; pending++;
     }
   }
-  const complete = subjects.filter((s) => subjectAverage(s) != null).length;
   return {
     general: w ? sum / w : null,
     provisional: pending && pw ? psum / pw : null,
     pending, complete, total: subjects.length, weight: w, provisionalWeight: pw,
+    grades: state.studies.grades.length,
   };
 }
 
@@ -432,7 +487,7 @@ export function priorities(state, now = new Date()) {
   }
 
   for (const s of state.studies.subjects) {
-    const t = examTarget(s, state.settings.gradeTarget);
+    const t = examTarget(state, s, state.settings.gradeTarget);
     if (t?.status === 'impossible') out.push({ route: 'etudes', score: 66, tone: 'late', title: `${s.name} : objectif hors d’atteinte`, detail: 'Partiel requis au-delà de 20' });
   }
 
