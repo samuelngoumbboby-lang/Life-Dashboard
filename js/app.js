@@ -394,6 +394,7 @@ function panelStudies() {
         <button class="btn btn-ghost hov grade-add" data-action="add" data-type="grade" data-subject="${s.id}" data-magnetic>${icon('plus')}<span>Ajouter une note</span></button>
       </article>`;
     }).join('')}</div>
+    <button class="btn btn-ghost btn-block hov" style="margin-top:14px" data-action="add" data-type="subject" data-magnetic>${icon('plus')}<span>Nouvelle matière</span></button>
     <p class="note" style="margin-top:12px">CC = moyenne des notes de CC, pondérée par leur coefficient. Moyenne = 0,4 × CC + 0,6 × partiel (ou CC seul en 100 % CC). Note à viser au partiel = (objectif − 0,4 × CC) / 0,6 : au-delà de 20, inatteignable ; 0 ou moins, acquis.</p>`;
   }
   const list = [...state.studies.deadlines].sort((a, b) => (a.done - b.done) || a.date.localeCompare(b.date));
@@ -661,7 +662,10 @@ function fieldHTML(f, item, preset) {
   if (f.type === 'switch') return `<label class="switch">${f.label}<input type="checkbox" name="${f.k}" ${v ? 'checked' : ''}></label>`;
   let input;
   if (f.type === 'select') input = `<select id="${id}" name="${f.k}"${req}>${f.req ? '' : '<option value="">—</option>'}${f.options.map((o) => { const [val, lab] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(val)}" ${val === v ? 'selected' : ''}>${esc(lab)}</option>`; }).join('')}</select>`;
-  else if (f.type === 'subject') input = `<select id="${id}" name="${f.k}"${req}>${f.req ? '' : '<option value="">Aucune</option>'}${state.studies.subjects.map((s) => `<option value="${s.id}" ${s.id === v ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>`;
+  else if (f.type === 'subject' && preset?.[f.k]) {
+    const name = state.studies.subjects.find((x) => x.id === preset[f.k])?.name || '';
+    return `<div class="field" data-field="${f.k}"><span class="lab">${f.label}</span><p class="static">${esc(name)}</p><input type="hidden" name="${f.k}" value="${esc(preset[f.k])}"></div>`;
+  } else if (f.type === 'subject') input = `<select id="${id}" name="${f.k}"${req}>${f.req ? '' : '<option value="">Aucune</option>'}${state.studies.subjects.map((s) => `<option value="${s.id}" ${s.id === v ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>`;
   else if (f.type === 'num') input = `<input id="${id}" name="${f.k}" type="text" inputmode="decimal" autocomplete="off" value="${v === '' || v == null ? '' : String(v).replace('.', ',')}" placeholder="${esc(f.ph || '')}"${req}>`;
   else if (f.type === 'exercise') {
     const names = [...new Set([...state.sport.exercises, ...state.sport.lifts.map((l) => l.exercise)])];
@@ -740,8 +744,7 @@ function openForm(type, id, preset) {
     type = 'subject';
   }
   if (preset?.subjectId) {
-    const subj = state.studies.subjects.find((x) => x.id === preset.subjectId);
-    return openSheet(`Note · ${subj?.name || 'Matière'}`, formHTML(type, null, preset), mount);
+    return openSheet('Nouvelle note', formHTML(type, null, preset), mount);
   }
   const route = routeFromHash();
   const types = ADD_TYPES[route] || [type];
@@ -936,7 +939,6 @@ const ACTIONS = {
     const route = routeFromHash();
     if (route === 'argent') return openSaving();
     let type = el.dataset.type || TAB_TO_TYPE[{ carriere: ui.career, etudes: ui.studies, sport: ui.sport }[route]] || ADD_TYPES[route]?.[0];
-    if (!el.dataset.type && type === 'subject' && state.studies.subjects.length) type = 'grade';
     if (type) openForm(type, null, el.dataset.subject ? { subjectId: el.dataset.subject } : null);
   },
   edit: (el) => openForm(el.dataset.type, el.dataset.id),

@@ -407,6 +407,8 @@ section { margin-top: 26px; }
 #sheet-root.open .sheet { transform: none; }
 .sheet-grip { width: 38px; height: 4px; border-radius: 4px; background: rgba(242, 239, 232, 0.2); margin: 4px auto 10px; }
 .sheet-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; }
+.sheet-head .h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.field .static { font-weight: 600; font-size: 15px; line-height: 1.35; }
 .sheet-body { overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; margin: 0 -20px; padding: 2px 20px 4px; }
 .sheet .seg { margin: 0 0 16px; }
 body.sheet-open { overflow: hidden; }
