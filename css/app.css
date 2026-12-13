@@ -411,6 +411,7 @@ body.sheet-open { overflow: hidden; }
 .form { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 12px; }
 .field { display: grid; gap: 6px; grid-column: 1 / -1; }
 .field.half { grid-column: span 1; }
+.field[hidden] { display: none; }
 .field label, .field .lab { font-size: 12px; font-weight: 600; letter-spacing: 0.04em; color: var(--muted); }
 .field input, .field select, .field textarea { width: 100%; height: 46px; padding: 0 14px; border-radius: var(--r-sm); background: rgba(255, 255, 255, 0.045); border: 1px solid var(--line-2); font-size: 16px; outline: none; transition: border-color var(--t-fast) ease, background var(--t-fast) ease, box-shadow var(--t-fast) ease; -webkit-appearance: none; appearance: none; color-scheme: dark; min-width: 0; }
 .field input[type='date'], .field input[type='month'] { font-family: var(--mono); font-size: 15px; text-align: left; line-height: 44px; }

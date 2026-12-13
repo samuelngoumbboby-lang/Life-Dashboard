@@ -125,29 +125,49 @@ export function parseImport(text) {
 }
 
 /* ---------- Études ---------- */
-export const subjectAverage = (s) => (isNum(s.cc) && isNum(s.exam) ? 0.4 * s.cc + 0.6 * s.exam : null);
+// mode 'mixed' : 40 % CC + 60 % partiel (par défaut) ; mode 'cc' : 100 % contrôle continu.
+export const hasExam = (s) => s.mode !== 'cc';
+
+export function subjectAverage(s) {
+  if (!hasExam(s)) return isNum(s.cc) ? s.cc : null;
+  return isNum(s.cc) && isNum(s.exam) ? 0.4 * s.cc + 0.6 * s.exam : null;
+}
 
 /** Note à viser au partiel = (objectif − 0,4 × CC) / 0,6 */
 export function examTarget(s, target) {
-  if (!isNum(s.cc) || isNum(s.exam)) return null;
+  if (!hasExam(s) || !isNum(s.cc) || isNum(s.exam)) return null;
   const value = (target - 0.4 * s.cc) / 0.6;
   return { value, status: value > 20 ? 'impossible' : value <= 0 ? 'acquired' : 'needed' };
 }
 
+/**
+ * general : matières dont la moyenne est définitive.
+ * provisional : idem + matières en attente de partiel, comptées à leur note de CC.
+ */
 export function studiesStats(state) {
   const subjects = state.studies.subjects;
-  let sum = 0;
-  let w = 0;
+  let sum = 0, w = 0, psum = 0, pw = 0, pending = 0;
   for (const s of subjects) {
-    const a = subjectAverage(s);
     const c = isNum(s.coef) && s.coef > 0 ? s.coef : 1;
+    const a = subjectAverage(s);
     if (a != null) {
-      sum += a * c;
-      w += c;
+      sum += a * c; w += c; psum += a * c; pw += c;
+    } else if (hasExam(s) && isNum(s.cc)) {
+      psum += s.cc * c; pw += c; pending++;
     }
   }
   const complete = subjects.filter((s) => subjectAverage(s) != null).length;
-  return { general: w ? sum / w : null, complete, total: subjects.length, weight: w };
+  return {
+    general: w ? sum / w : null,
+    provisional: pending && pw ? psum / pw : null,
+    pending, complete, total: subjects.length, weight: w, provisionalWeight: pw,
+  };
+}
+
+/** Moyenne à afficher en tête : toute note saisie la fait bouger. */
+export function displayAverage(st) {
+  if (st.provisional != null) return { value: st.provisional, kind: 'provisional', final: st.general };
+  return { value: st.general, kind: st.general == null ? 'none' : 'final', final: st.general };
 }
 
 /* ---------- Argent ---------- */
@@ -299,7 +319,7 @@ export function failureSignals(state, now = new Date()) {
   const lastRdv = rdv.reduce((mx, r) => (r.date > mx ? r.date : mx), '');
   const ageDays = daysBetween(new Date(state.createdAt || now), now);
   const overdue = state.career.followups.filter((f) => !f.done && f.date < today).length;
-  const avg = studiesStats(state).general;
+  const avg = displayAverage(studiesStats(state)).value;
   const sixMonthsBefore = '2027-12-30';
   return FAILURE_SIGNALS.map((s) => {
     let status = 'ok';

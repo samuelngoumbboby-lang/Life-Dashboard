@@ -106,9 +106,10 @@ const SCHEMAS = {
     title: 'Matière', tab: 'Matière', path: ['studies', 'subjects'],
     fields: [
       { k: 'name', label: 'Matière', type: 'text', req: true, ph: 'ex. Stratégie d’entreprise', max: 50 },
+      { k: 'mode', label: 'Évaluation', type: 'select', req: true, options: [['mixed', 'CC 40 % + partiel 60 %'], ['cc', '100 % contrôle continu']] },
       { k: 'coef', label: 'Coefficient ou ECTS', type: 'num', req: true, min: 0.5, max: 60, def: () => 1, half: true },
-      { k: 'cc', label: 'Contrôle continu (40 %)', type: 'num', min: 0, max: 20, ph: '/20', half: true },
-      { k: 'exam', label: 'Partiel (60 %)', type: 'num', min: 0, max: 20, ph: '/20', half: true },
+      { k: 'cc', label: 'Note de CC', type: 'num', min: 0, max: 20, ph: '/20', half: true },
+      { k: 'exam', label: 'Partiel', type: 'num', min: 0, max: 20, ph: '/20', half: true, hideWhen: ['mode', 'cc'] },
     ],
   },
   deadline: {
@@ -185,6 +186,7 @@ function viewHome() {
   const days = Math.max(0, C.daysBetween(now, C.parseISO(C.CDI_DEADLINE)));
   const cs = C.careerStats(state, now);
   const ss = C.studiesStats(state);
+  const da = C.displayAverage(ss);
   const ms = C.moneyStats(state, now);
   const sp = C.sportStats(state, now);
   const pr = C.priorities(state, now);
@@ -226,7 +228,7 @@ function viewHome() {
 
   <nav class="cards" aria-label="Modules">
     ${card('carriere', `${cs.rdvMonth}<small> RDV</small>`, cs.overdue.length ? `<span class="late">${plural(cs.overdue.length, 'relance en retard', 'relances en retard')}</span>` : `ce mois · ${plural(cs.deals, 'ligne', 'lignes')} de deal sheet`)}
-    ${card('etudes', ss.general == null ? '—' : `${grade(ss.general)}<small>/20</small>`, ss.general == null ? (ss.total ? 'Notes à compléter' : 'Aucune matière saisie') : `moyenne générale · objectif ${grade(state.settings.gradeTarget)}`)}
+    ${card('etudes', da.value == null ? '—' : `${grade(da.value)}<small>/20</small>`, da.value == null ? (ss.total ? 'Notes à compléter' : 'Aucune matière saisie') : `${da.kind === 'provisional' ? 'moyenne provisoire' : 'moyenne générale'} · objectif ${grade(state.settings.gradeTarget)}`)}
     ${card('argent', eur(ms.saved), ms.late ? `<span class="late">En retard · ${eur(Math.ceil(ms.required))}/mois</span>` : `${pct(ms.progress)} de ${eur(state.money.goal)}`)}
     ${card('sport', `${sp.week}<small>/${state.settings.weekly.seances || '—'}</small>`, 'séances cette semaine')}
   </nav>
@@ -323,17 +325,19 @@ function panelCareer() {
 /* ================= Vue : Études ================= */
 function viewStudies() {
   const ss = C.studiesStats(state);
+  const da = C.displayAverage(ss);
   const target = state.settings.gradeTarget;
   const upcoming = state.studies.deadlines.filter((d) => !d.done).length;
-  return `${pageHead('etudes', 'Études', 'MSc 2026–2028 · moyenne = 0,4 × CC + 0,6 × partiel.')}
+  return `${pageHead('etudes', 'Études', 'MSc 2026–2028 · 0,4 × CC + 0,6 × partiel, ou 100 % CC.')}
   <div class="hero kpi glass" style="--mod:var(--c-studies)">
     <div class="kpi-row">
-      <div><p class="kpi-lab">Moyenne générale pondérée</p><p class="kpi-num num ${ss.general != null && ss.general < target ? 'late' : ''}">${grade(ss.general)}<small>/20</small></p></div>
+      <div><p class="kpi-lab">${da.kind === 'provisional' ? 'Moyenne générale · provisoire' : 'Moyenne générale pondérée'}</p><p class="kpi-num num ${da.value != null && da.value < target ? 'late' : ''}">${grade(da.value)}<small>/20</small></p></div>
       <label class="inline-field kpi-side">Objectif<input type="text" inputmode="decimal" value="${String(target).replace('.', ',')}" data-change="grade-target" aria-label="Objectif de moyenne"></label>
     </div>
+    ${da.kind === 'provisional' ? `<p class="note" style="margin-top:-4px">${plural(ss.pending, 'partiel attendu, compté', 'partiels attendus, comptés')} à la note de CC.${da.final != null ? ` Moyenne sur notes définitives : <b class="num">${grade(da.final)}</b>.` : ''}</p>` : ''}
     <div class="kpi-stats">
-      <div><div class="v num">${ss.complete}<span class="muted">/${ss.total}</span></div><div class="l">matières notées</div></div>
-      <div><div class="v num">${nf0.format(ss.weight)}</div><div class="l">coef. / ECTS comptés</div></div>
+      <div><div class="v num">${ss.complete}<span class="muted">/${ss.total}</span></div><div class="l">moyennes définitives</div></div>
+      <div><div class="v num">${nfKg.format(da.kind === 'provisional' ? ss.provisionalWeight : ss.weight)}</div><div class="l">coef. / ECTS comptés</div></div>
       <div><div class="v num">${upcoming}</div><div class="l">échéances ouvertes</div></div>
     </div>
   </div>
@@ -358,14 +362,14 @@ function panelStudies() {
       return `<button class="subj glass" data-action="edit" data-type="subject" data-id="${s.id}" style="--mod:var(--c-studies)">
         <span class="subj-head"><span class="subj-t">${esc(s.name)}</span><span class="subj-c num">coef ${nfKg.format(s.coef)}</span></span>
         <span class="subj-grid">
-          <span><span class="v num" style="display:block">${grade(s.cc)}</span><span class="l" style="display:block">CC · 40 %</span></span>
-          <span><span class="v num" style="display:block">${grade(s.exam)}</span><span class="l" style="display:block">Partiel · 60 %</span></span>
+          <span><span class="v num" style="display:block">${grade(s.cc)}</span><span class="l" style="display:block">CC · ${C.hasExam(s) ? '40' : '100'} %</span></span>
+          <span><span class="v num ${C.hasExam(s) ? '' : 'faint'}" style="display:block;${C.hasExam(s) ? '' : 'font-size:12.5px;font-family:var(--sans);font-weight:700;padding-top:3px'}">${C.hasExam(s) ? grade(s.exam) : 'Aucun'}</span><span class="l" style="display:block">${C.hasExam(s) ? 'Partiel · 60 %' : 'Partiel'}</span></span>
           <span><span class="v num ${avg != null && avg < target ? 'late' : ''}" style="display:block">${grade(avg)}</span><span class="l" style="display:block">Moyenne</span></span>
           <span><span class="v num ${cls}" style="display:block;${aim.length > 6 ? 'font-size:12.5px;font-family:var(--sans);font-weight:700;padding-top:3px' : ''}">${aim}</span><span class="l" style="display:block">À viser</span></span>
         </span>
       </button>`;
     }).join('')}</div>
-    <p class="note" style="margin-top:12px">Note à viser au partiel = (objectif − 0,4 × CC) / 0,6. Au-delà de 20 : inatteignable ; 0 ou moins : acquis.</p>`;
+    <p class="note" style="margin-top:12px">Note à viser au partiel = (objectif − 0,4 × CC) / 0,6. Au-delà de 20 : inatteignable ; 0 ou moins : acquis. Matière 100 % CC : moyenne = note de CC.</p>`;
   }
   const list = [...state.studies.deadlines].sort((a, b) => (a.done - b.done) || a.date.localeCompare(b.date));
   if (!list.length) return empty('Aucune échéance', 'Rendus et examens avec leur date : ceux à moins de 7 jours remontent dans les priorités.', 'deadline', 'Ajouter une échéance');
@@ -630,14 +634,15 @@ function fieldHTML(f, item) {
   const req = f.req ? ' required' : '';
   if (f.type === 'switch') return `<label class="switch">${f.label}<input type="checkbox" name="${f.k}" ${v ? 'checked' : ''}></label>`;
   let input;
-  if (f.type === 'select') input = `<select id="${id}" name="${f.k}"${req}>${f.req ? '' : '<option value="">—</option>'}${f.options.map((o) => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
+  if (f.type === 'select') input = `<select id="${id}" name="${f.k}"${req}>${f.req ? '' : '<option value="">—</option>'}${f.options.map((o) => { const [val, lab] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(val)}" ${val === v ? 'selected' : ''}>${esc(lab)}</option>`; }).join('')}</select>`;
   else if (f.type === 'subject') input = `<select id="${id}" name="${f.k}"><option value="">Aucune</option>${state.studies.subjects.map((s) => `<option value="${s.id}" ${s.id === v ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>`;
   else if (f.type === 'num') input = `<input id="${id}" name="${f.k}" type="text" inputmode="decimal" autocomplete="off" value="${v === '' || v == null ? '' : String(v).replace('.', ',')}" placeholder="${esc(f.ph || '')}"${req}>`;
   else if (f.type === 'exercise') {
     const names = [...new Set([...state.sport.exercises, ...state.sport.lifts.map((l) => l.exercise)])];
     input = `<input id="${id}" name="${f.k}" type="text" list="ex-list" autocomplete="off" maxlength="${f.max}" value="${esc(v)}" placeholder="${esc(f.ph || '')}"${req}><datalist id="ex-list">${names.map((n) => `<option value="${esc(n)}">`).join('')}</datalist>`;
   } else input = `<input id="${id}" name="${f.k}" type="${f.type}" ${f.max ? `maxlength="${f.max}"` : ''} autocomplete="off" value="${esc(v)}" placeholder="${esc(f.ph || '')}"${req}>`;
-  return `<div class="${cls}" data-field="${f.k}"><label for="${id}">${f.label}${f.req ? '' : ' <span class="faint">· facultatif</span>'}</label>${input}${f.hint ? `<span class="hint">${f.hint}</span>` : ''}<span class="msg" hidden></span></div>`;
+  const hidden = f.hideWhen && (item?.[f.hideWhen[0]] ?? '') === f.hideWhen[1];
+  return `<div class="${cls}" data-field="${f.k}"${f.hideWhen ? ` data-hide-when="${f.hideWhen.join(':')}"` : ''}${hidden ? ' hidden' : ''}><label for="${id}">${f.label}${f.req ? '' : ' <span class="faint">· facultatif</span>'}</label>${input}${f.hint ? `<span class="hint">${f.hint}</span>` : ''}<span class="msg" hidden></span></div>`;
 }
 
 function formHTML(type, item) {
@@ -669,6 +674,7 @@ function readForm(form) {
     const msg = wrap && $('.msg', wrap);
     let v;
     let err = '';
+    if (wrap?.hidden) { data[f.k] = null; continue; }
     if (f.type === 'switch') v = el.checked;
     else if (f.type === 'num') {
       v = parseNum(el.value);
@@ -686,6 +692,13 @@ function readForm(form) {
     data[f.k] = v === '' ? (f.type === 'subject' ? '' : null) : v;
   }
   return ok ? data : null;
+}
+
+function syncHidden(form) {
+  $$('[data-hide-when]', form).forEach((w) => {
+    const [k, v] = w.dataset.hideWhen.split(':');
+    w.hidden = form.elements[k]?.value === v;
+  });
 }
 
 function openForm(type, id) {
@@ -978,6 +991,7 @@ document.addEventListener('input', (e) => {
 document.addEventListener('change', (e) => {
   const t = e.target;
   if (t.matches('form[data-saving] select')) updatePreview(t.form);
+  if (t.form?.dataset.form) syncHidden(t.form);
   if (t.matches('[data-import]') && t.files[0]) importData(t.files[0]);
   if (t.dataset.change === 'grade-target') {
     const v = parseNum(t.value);

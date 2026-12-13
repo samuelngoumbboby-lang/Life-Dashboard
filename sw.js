@@ -1,7 +1,7 @@
 // Service worker : application disponible hors ligne.
-const VERSION = 'lifedash-v3';
+const VERSION = 'lifedash-v4';
 const SHELL = [
-  './', './index.html', './css/app.css?v=3', './js/app.js?v=3', './js/core.js', './manifest.webmanifest',
+  './', './index.html', './css/app.css?v=4', './js/app.js?v=4', './js/core.js', './manifest.webmanifest',
   './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
 ];
 
