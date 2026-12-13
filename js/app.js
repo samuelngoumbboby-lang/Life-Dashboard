@@ -103,17 +103,22 @@ const SCHEMAS = {
     ],
   },
   subject: {
-    title: 'Matière', tab: 'Matière', path: ['studies', 'subjects'],
+    title: 'Module', tab: 'Module', path: ['studies', 'subjects'],
     fields: [
-      { k: 'name', label: 'Matière', type: 'text', req: true, ph: 'ex. Stratégie d’entreprise', max: 50 },
+      { k: 'name', label: 'Module', type: 'text', req: true, ph: 'ex. Gestion globale de l’entreprise', max: 70 },
+      { k: 'blockId', label: 'Bloc', type: 'block' },
       { k: 'mode', label: 'Évaluation', type: 'select', req: true, options: [['mixed', 'CC 40 % + partiel 60 %'], ['cc', '100 % contrôle continu']] },
-      { k: 'coef', label: 'Coefficient ou ECTS', type: 'num', req: true, min: 0.5, max: 60, def: () => 1, hint: 'Poids de la matière dans la moyenne générale.' },
+      { k: 'coef', label: 'Coefficient ou ECTS', type: 'num', req: true, min: 0.5, max: 60, def: () => 1, hint: 'Poids du module dans la moyenne du bloc et la moyenne générale.' },
     ],
+  },
+  block: {
+    title: 'Bloc', tab: 'Bloc', path: ['studies', 'blocks'],
+    fields: [{ k: 'name', label: 'Nom du bloc', type: 'text', req: true, ph: 'ex. Finance, Digital School', max: 60 }],
   },
   grade: {
     title: 'Note', tab: 'Note', path: ['studies', 'grades'],
     fields: [
-      { k: 'subjectId', label: 'Matière', type: 'subject', req: true },
+      { k: 'subjectId', label: 'Module', type: 'subject', req: true },
       { k: 'kind', label: 'Type de note', type: 'select', req: true, options: [['cc', 'Contrôle continu'], ['exam', 'Partiel']], hideIf: (v) => subjectMode(v.subjectId) === 'cc' },
       { k: 'value', label: 'Note /20', type: 'num', req: true, min: 0, max: 20, ph: '/20', half: true },
       { k: 'weight', label: 'Coef. de la note', type: 'num', req: true, min: 0.1, max: 20, def: () => 1, half: true },
@@ -127,7 +132,7 @@ const SCHEMAS = {
       { k: 'title', label: 'Intitulé', type: 'text', req: true, ph: 'ex. Cas pratique groupe', max: 60 },
       { k: 'type', label: 'Type', type: 'select', options: ['Rendu', 'Examen'], req: true, half: true },
       { k: 'date', label: 'Échéance', type: 'date', req: true, def: () => C.toISO(C.addDays(new Date(), 7)), half: true },
-      { k: 'subjectId', label: 'Matière', type: 'subject' },
+      { k: 'subjectId', label: 'Module', type: 'subject' },
       { k: 'done', label: 'Terminé', type: 'switch' },
     ],
   },
@@ -151,7 +156,7 @@ const SCHEMAS = {
     ],
   },
 };
-const ADD_TYPES = { carriere: ['deal', 'rdv', 'followup'], etudes: ['subject', 'grade', 'deadline'], sport: ['session', 'lift'] };
+const ADD_TYPES = { carriere: ['deal', 'rdv', 'followup'], etudes: ['block', 'subject', 'grade', 'deadline'], sport: ['session', 'lift'] };
 const subjectMode = (id) => state.studies.subjects.find((x) => x.id === id)?.mode;
 const TAB_TO_TYPE = { deals: 'deal', rdv: 'rdv', followups: 'followup', checklist: 'deal', subjects: 'subject', deadlines: 'deadline', sessions: 'session', lifts: 'lift' };
 const getColl = (type) => SCHEMAS[type].path.reduce((o, k) => o[k], state);
@@ -338,7 +343,7 @@ function viewStudies() {
   const da = C.displayAverage(ss);
   const target = state.settings.gradeTarget;
   const upcoming = state.studies.deadlines.filter((d) => !d.done).length;
-  return `${pageHead('etudes', 'Études', 'MSc 2026–2028 · 0,4 × CC + 0,6 × partiel, ou 100 % CC.')}
+  return `${pageHead('etudes', 'Études', 'MSc 2026–2028 · blocs, modules et notes.')}
   <div class="hero kpi glass" style="--mod:var(--c-studies)">
     <div class="kpi-row">
       <div><p class="kpi-lab">${da.kind === 'provisional' ? 'Moyenne générale · provisoire' : 'Moyenne générale pondérée'}</p><p class="kpi-num num ${da.value != null && da.value < target ? 'late' : ''}">${grade(da.value)}<small>/20</small></p></div>
@@ -346,20 +351,23 @@ function viewStudies() {
     </div>
     ${da.kind === 'provisional' ? `<p class="note" style="margin-top:-4px">${plural(ss.pending, 'partiel attendu, compté', 'partiels attendus, comptés')} à la note de CC.${da.final != null ? ` Moyenne sur notes définitives : <b class="num">${grade(da.final)}</b>.` : ''}</p>` : ''}
     <div class="kpi-stats">
-      <div><div class="v num">${ss.complete}<span class="muted">/${ss.total}</span></div><div class="l">moyennes définitives</div></div>
-      <div><div class="v num">${nfKg.format(da.kind === 'provisional' ? ss.provisionalWeight : ss.weight)}</div><div class="l">coef. / ECTS comptés</div></div>
+      <div><div class="v num">${ss.complete}<span class="muted">/${ss.total}</span></div><div class="l">modules notés</div></div>
+      <div><div class="v num">${C.blocksOnTarget(state)}<span class="muted">/${state.studies.blocks.length}</span></div><div class="l">blocs à l’objectif</div></div>
       <div><div class="v num">${upcoming}</div><div class="l">échéances ouvertes</div></div>
     </div>
   </div>
-  ${seg('studies', [['subjects', 'Matières'], ['deadlines', 'Rendus et examens']], ui.studies)}
+  ${seg('studies', [['subjects', 'Blocs et modules'], ['deadlines', 'Rendus et examens']], ui.studies)}
   <div class="panel" data-panel="studies">${panelStudies()}</div>`;
 }
 
 function panelStudies() {
   const target = state.settings.gradeTarget;
   if (ui.studies === 'subjects') {
-    if (!state.studies.subjects.length) return empty('Aucune matière', 'Créez d’abord la matière (coefficient ou ECTS, avec ou sans partiel), puis ajoutez-y vos notes une à une.', 'subject', 'Créer une matière');
-    return `<div class="stack">${state.studies.subjects.map((s) => {
+    const { blocks, subjects } = state.studies;
+    if (!blocks.length && !subjects.length) return empty('Aucun bloc', 'Reproduisez votre relevé : créez un bloc (ex. Finance), ajoutez-y ses modules, puis les notes de chaque module.', 'block', 'Créer un bloc');
+    const word = 'font-size:12.5px;font-family:var(--sans);font-weight:700;padding-top:3px';
+    const cell = (v, l, c = '', style = '') => `<span><span class="v num ${c}" style="display:block;${style}">${v}</span><span class="l" style="display:block">${l}</span></span>`;
+    const moduleCard = (s) => {
       const st = C.subjectStats(state, s);
       const t = C.examTarget(state, s, target);
       const exam = C.hasExam(s);
@@ -370,10 +378,8 @@ function panelStudies() {
         else if (t.status === 'acquired') { aim = 'Acquis'; cls = 'ok'; }
         else aim = grade(t.value);
       } else if (st.avg != null) { aim = st.avg >= target ? 'Validé' : 'Sous l’obj.'; cls = st.avg >= target ? 'ok' : 'late'; }
-      const word = 'font-size:12.5px;font-family:var(--sans);font-weight:700;padding-top:3px';
-      const cell = (v, l, c = '', style = '') => `<span><span class="v num ${c}" style="display:block;${style}">${v}</span><span class="l" style="display:block">${l}</span></span>`;
-      return `<article class="subj glass" style="--mod:var(--c-studies)">
-        <button class="subj-head hov" data-action="edit" data-type="subject" data-id="${s.id}" aria-label="Modifier la matière ${esc(s.name)}">
+      return `<article class="subj mod-card">
+        <button class="subj-head hov" data-action="edit" data-type="subject" data-id="${s.id}" aria-label="Modifier le module ${esc(s.name)}">
           <span><span class="subj-t" style="display:block">${esc(s.name)}</span><span class="subj-c">${exam ? 'CC 40 % + partiel 60 %' : '100 % contrôle continu'} · coef ${nfKg.format(s.coef)}</span></span>
           ${icon('sliders')}
         </button>
@@ -393,9 +399,29 @@ function panelStudies() {
         }).join('')}</ul>` : '<p class="note">Aucune note pour l’instant.</p>'}
         <button class="btn btn-ghost hov grade-add" data-action="add" data-type="grade" data-subject="${s.id}" data-magnetic>${icon('plus')}<span>Ajouter une note</span></button>
       </article>`;
-    }).join('')}</div>
-    <button class="btn btn-ghost btn-block hov" style="margin-top:14px" data-action="add" data-type="subject" data-magnetic>${icon('plus')}<span>Nouvelle matière</span></button>
-    <p class="note" style="margin-top:12px">CC = moyenne des notes de CC, pondérée par leur coefficient. Moyenne = 0,4 × CC + 0,6 × partiel (ou CC seul en 100 % CC). Note à viser au partiel = (objectif − 0,4 × CC) / 0,6 : au-delà de 20, inatteignable ; 0 ou moins, acquis.</p>`;
+    };
+    const blockSection = (b) => {
+      const mods = subjects.filter((s) => (b ? s.blockId === b.id : !blocks.some((x) => x.id === s.blockId)));
+      if (!b && !mods.length) return '';
+      const bs = C.studiesStats(state, mods);
+      const da = C.displayAverage(bs);
+      const ects = mods.reduce((t, s) => t + (s.coef > 0 ? s.coef : 1), 0);
+      return `<section class="block glass" style="--mod:var(--c-studies)">
+        <header class="block-head">
+          ${b ? `<button class="block-title hov" data-action="edit" data-type="block" data-id="${b.id}" aria-label="Modifier le bloc ${esc(b.name)}">
+            <span class="block-name">${esc(b.name)}</span>${icon('sliders')}</button>` : '<p class="block-name">Modules sans bloc</p>'}
+          <div class="block-meta">
+            <span class="block-avg num ${da.value != null && da.value < target ? 'late' : ''}">${grade(da.value)}<small>/20</small></span>
+            <span class="sec-meta">${da.kind === 'provisional' ? 'provisoire · ' : ''}${plural(mods.length, 'module', 'modules')} · coef ${nfKg.format(ects)}</span>
+          </div>
+        </header>
+        <div class="stack">${mods.map(moduleCard).join('') || '<p class="note">Aucun module dans ce bloc.</p>'}</div>
+        ${b ? `<button class="btn btn-ghost hov grade-add" data-action="add" data-type="subject" data-block="${b.id}" data-magnetic>${icon('plus')}<span>Ajouter un module</span></button>` : '<p class="note">Touchez un module pour le rattacher à un bloc.</p>'}
+      </section>`;
+    };
+    return `<div class="stack">${blocks.map(blockSection).join('')}${blockSection(null)}</div>
+    <button class="btn btn-ghost btn-block hov" style="margin-top:14px" data-action="add" data-type="block" data-magnetic>${icon('plus')}<span>Nouveau bloc</span></button>
+    <p class="note" style="margin-top:12px">Module : CC = moyenne des notes de CC pondérée par leur coefficient ; moyenne = 0,4 × CC + 0,6 × partiel (ou CC seul en 100 % CC). Bloc et moyenne générale : moyenne des modules pondérée par leur coefficient ou ECTS. Note à viser au partiel = (objectif − 0,4 × CC) / 0,6.</p>`;
   }
   const list = [...state.studies.deadlines].sort((a, b) => (a.done - b.done) || a.date.localeCompare(b.date));
   if (!list.length) return empty('Aucune échéance', 'Rendus et examens avec leur date : ceux à moins de 7 jours remontent dans les priorités.', 'deadline', 'Ajouter une échéance');
@@ -665,7 +691,11 @@ function fieldHTML(f, item, preset) {
   else if (f.type === 'subject' && preset?.[f.k]) {
     const name = state.studies.subjects.find((x) => x.id === preset[f.k])?.name || '';
     return `<div class="field" data-field="${f.k}"><span class="lab">${f.label}</span><p class="static">${esc(name)}</p><input type="hidden" name="${f.k}" value="${esc(preset[f.k])}"></div>`;
-  } else if (f.type === 'subject') input = `<select id="${id}" name="${f.k}"${req}>${f.req ? '' : '<option value="">Aucune</option>'}${state.studies.subjects.map((s) => `<option value="${s.id}" ${s.id === v ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>`;
+  } else if (f.type === 'block' && preset?.[f.k]) {
+    const name = state.studies.blocks.find((x) => x.id === preset[f.k])?.name || '';
+    return `<div class="field" data-field="${f.k}"><span class="lab">${f.label}</span><p class="static">${esc(name)}</p><input type="hidden" name="${f.k}" value="${esc(preset[f.k])}"></div>`;
+  } else if (f.type === 'block') input = `<select id="${id}" name="${f.k}"><option value="">Aucun</option>${state.studies.blocks.map((b) => `<option value="${b.id}" ${b.id === v ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select>`;
+  else if (f.type === 'subject') input = `<select id="${id}" name="${f.k}"${req}>${f.req ? '' : '<option value="">Aucune</option>'}${state.studies.subjects.map((s) => `<option value="${s.id}" ${s.id === v ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>`;
   else if (f.type === 'num') input = `<input id="${id}" name="${f.k}" type="text" inputmode="decimal" autocomplete="off" value="${v === '' || v == null ? '' : String(v).replace('.', ',')}" placeholder="${esc(f.ph || '')}"${req}>`;
   else if (f.type === 'exercise') {
     const names = [...new Set([...state.sport.exercises, ...state.sport.lifts.map((l) => l.exercise)])];
@@ -718,7 +748,7 @@ function readForm(form) {
       if (msg) { msg.hidden = !err; msg.textContent = err; }
     }
     if (err) ok = false;
-    data[f.k] = v === '' ? (f.type === 'subject' ? '' : null) : v;
+    data[f.k] = v === '' ? (f.type === 'subject' || f.type === 'block' ? '' : null) : v;
   }
   return ok ? data : null;
 }
@@ -740,12 +770,11 @@ function openForm(type, id, preset) {
   const mount = (sheet) => syncHidden($('form', sheet));
   if (item) return openSheet(`Modifier · ${SCHEMAS[type].title}`, formHTML(type, item), mount);
   if (type === 'grade' && !state.studies.subjects.length) {
-    toast('Créez d’abord une matière');
+    toast('Créez d’abord un module');
     type = 'subject';
   }
-  if (preset?.subjectId) {
-    return openSheet('Nouvelle note', formHTML(type, null, preset), mount);
-  }
+  if (preset?.subjectId) return openSheet('Nouvelle note', formHTML(type, null, preset), mount);
+  if (preset?.blockId) return openSheet('Nouveau module', formHTML(type, null, preset), mount);
   const route = routeFromHash();
   const types = ADD_TYPES[route] || [type];
   if (types.length > 1) {
@@ -939,7 +968,9 @@ const ACTIONS = {
     const route = routeFromHash();
     if (route === 'argent') return openSaving();
     let type = el.dataset.type || TAB_TO_TYPE[{ carriere: ui.career, etudes: ui.studies, sport: ui.sport }[route]] || ADD_TYPES[route]?.[0];
-    if (type) openForm(type, null, el.dataset.subject ? { subjectId: el.dataset.subject } : null);
+    if (!el.dataset.type && type === 'subject' && !state.studies.blocks.length) type = 'block';
+    const preset = el.dataset.subject ? { subjectId: el.dataset.subject } : el.dataset.block ? { blockId: el.dataset.block } : null;
+    if (type) openForm(type, null, preset);
   },
   edit: (el) => openForm(el.dataset.type, el.dataset.id),
   'edit-saving': (el) => openSaving(el.dataset.id),
@@ -983,10 +1014,13 @@ const ACTIONS = {
   delete(el) {
     const { type, id } = el.dataset;
     const n = type === 'subject' ? state.studies.grades.filter((g) => g.subjectId === id).length : 0;
-    if (!confirm(n ? `Supprimer cette matière et ses ${n} note(s) ?` : 'Supprimer cette entrée ?')) return;
+    const m = type === 'block' ? state.studies.subjects.filter((x) => x.blockId === id).length : 0;
+    const msg = n ? `Supprimer ce module et ses ${n} note(s) ?` : m ? `Supprimer ce bloc ? Ses ${m} module(s) et leurs notes sont conservés, sans bloc.` : 'Supprimer cette entrée ?';
+    if (!confirm(msg)) return;
     commit((s) => {
       const coll = SCHEMAS[type].path.reduce((o, k) => o[k], s);
       coll.splice(coll.findIndex((x) => x.id === id), 1);
+      if (type === 'block') s.studies.subjects.forEach((x) => x.blockId === id && (x.blockId = ''));
       if (type === 'subject') {
         s.studies.deadlines.forEach((d) => d.subjectId === id && (d.subjectId = ''));
         s.studies.grades = s.studies.grades.filter((g) => g.subjectId !== id);

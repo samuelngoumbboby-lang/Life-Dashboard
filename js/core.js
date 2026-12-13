@@ -56,7 +56,7 @@ export function defaultState() {
       weekly: { rdv: 2, relances: 5, seances: 3, epargne: true, etudes: true },
     },
     career: { deals: [], rdv: [], followups: [], checklist: {} },
-    studies: { subjects: [], grades: [], deadlines: [] },
+    studies: { blocks: [], subjects: [], grades: [], deadlines: [] },
     money: {
       baseline: { date: '2026-12-11', amount: 1000 },
       goal: 15000,
@@ -199,8 +199,7 @@ export function examTarget(state, s, target) {
  * general : matières dont la moyenne est définitive.
  * provisional : idem + matières en attente de partiel, comptées à leur moyenne de CC.
  */
-export function studiesStats(state) {
-  const subjects = state.studies.subjects;
+export function studiesStats(state, subjects = state.studies.subjects) {
   let sum = 0, w = 0, psum = 0, pw = 0, pending = 0, complete = 0;
   for (const s of subjects) {
     const c = isNum(s.coef) && s.coef > 0 ? s.coef : 1;
@@ -217,6 +216,14 @@ export function studiesStats(state) {
     pending, complete, total: subjects.length, weight: w, provisionalWeight: pw,
     grades: state.studies.grades.length,
   };
+}
+
+/** Nombre de blocs dont la moyenne atteint l'objectif. */
+export function blocksOnTarget(state) {
+  return (state.studies.blocks || []).filter((b) => {
+    const v = displayAverage(studiesStats(state, state.studies.subjects.filter((s) => s.blockId === b.id))).value;
+    return v != null && v >= state.settings.gradeTarget;
+  }).length;
 }
 
 /** Moyenne à afficher en tête : toute note saisie la fait bouger. */
